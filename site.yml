@@ -1,0 +1,82 @@
+- name: Provision the local Mac
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    ansible_python_interpreter: "{{ ansible_playbook_python }}"
+    profile: minimal
+    mode: plan
+  tasks:
+    - name: Validate request before loading files
+      ansible.builtin.assert:
+        that:
+          - profile in ['minimal', 'personal']
+          - mode in ['plan', 'verify', 'apply']
+        fail_msg: Choose profile minimal or personal and mode plan, verify or apply.
+
+    - name: Load minimal resources
+      ansible.builtin.include_vars:
+        file: profiles/minimal.yml
+        name: minimal_profile
+
+    - name: Load the selected override
+      ansible.builtin.include_vars:
+        file: "profiles/{{ profile }}.yml"
+        name: selected_profile
+      when: profile != 'minimal'
+
+    - name: Require resource dictionaries
+      ansible.builtin.assert:
+        that:
+          - minimal_profile.resources is mapping
+          - profile == 'minimal' or selected_profile.resources is mapping
+
+    - name: Check provider compatibility before merging overrides
+      ansible.builtin.assert:
+        that:
+          - item.value is mapping
+          - item.value.provider is undefined or item.value.provider in ['homebrew', 'brew', 'cask']
+          - item.key not in minimal_profile.resources or item.value.provider is undefined or minimal_profile.resources[item.key].provider == item.value.provider
+        fail_msg: "Invalid or incompatible provider override for {{ item.key }}."
+      loop: "{{ selected_profile.resources | default({}) | dict2items }}"
+      when: profile != 'minimal'
+
+    - name: Resolve selected resources
+      ansible.builtin.set_fact:
+        effective_resources: "{{ minimal_profile.resources if profile == 'minimal' else minimal_profile.resources | ansible.builtin.combine(selected_profile.resources, recursive=true, list_merge='replace') }}"
+
+    - name: Validate every resource before dispatch
+      ansible.builtin.include_tasks: validate.yml
+      loop: "{{ effective_resources | dict2items }}"
+      loop_control:
+        loop_var: resource
+
+    - name: Show effective resources
+      ansible.builtin.debug:
+        msg:
+          profile: "{{ profile }}"
+          mode: "{{ mode }}"
+          resources: "{{ effective_resources }}"
+      when: mode == 'plan'
+
+    - name: Manage enabled Homebrew resources
+      ansible.builtin.include_role:
+        name: homebrew
+      loop: "{{ effective_resources | dict2items }}"
+      loop_control:
+        loop_var: resource
+      when:
+        - resource.value.provider == 'homebrew'
+        - resource.value.enabled | default(true)
+
+    - name: Reconcile Homebrew formulae and casks
+      ansible.builtin.include_role:
+        name: brew_packages
+
+    - name: Show how to apply this plan
+      ansible.builtin.debug:
+        msg: >-
+          Preview complete. To apply the {{ profile }} profile, run
+          ansible-playbook {{ (playbook_dir ~ '/site.yml') | quote }}
+          -e profile={{ profile }} -e mode=apply
+      when: mode == 'plan'

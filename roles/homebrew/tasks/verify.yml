@@ -1,0 +1,39 @@
+- name: Inspect native executable
+  ansible.builtin.stat:
+    path: "{{ homebrew_bin }}"
+    follow: true
+    get_checksum: false
+    get_mime: false
+  register: brew_executable
+
+- name: Require an executable Homebrew file
+  ansible.builtin.assert:
+    that:
+      - brew_executable.stat.exists
+      - brew_executable.stat.isreg
+      - brew_executable.stat.executable
+    fail_msg: "Homebrew executable missing or invalid at {{ homebrew_bin }}."
+
+- name: Read version
+  ansible.builtin.include_role:
+    name: shell
+  vars:
+    shell_argv: ["{{ homebrew_bin }}", --version]
+    shell_read_only: true
+
+- name: Verify version response
+  ansible.builtin.assert:
+    that: shell_result.stdout is match('^Homebrew [0-9]')
+    success_msg: "{{ shell_result.stdout_lines | first }}"
+
+- name: Read prefix
+  ansible.builtin.include_role:
+    name: shell
+  vars:
+    shell_argv: ["{{ homebrew_bin }}", --prefix]
+    shell_read_only: true
+
+- name: Require the native prefix
+  ansible.builtin.assert:
+    that: shell_result.stdout == '/opt/homebrew'
+    fail_msg: "Expected /opt/homebrew, got {{ shell_result.stdout }}."

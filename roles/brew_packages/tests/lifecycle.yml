@@ -1,0 +1,79 @@
+- name: Exercise real collection modules against an isolated brew test double
+  hosts: localhost
+  connection: local
+  gather_facts: false
+  vars:
+    ansible_python_interpreter: "{{ ansible_playbook_python }}"
+    package_brew_bin: "{{ fixture.path }}/brew"
+    package_state_dir: "{{ fixture.path }}/state"
+    packages:
+      wget: {provider: brew, state: latest}
+      rectangle: {provider: cask, state: present}
+  tasks:
+    - ansible.builtin.tempfile:
+        state: directory
+      register: fixture
+    - block:
+        - ansible.builtin.copy:
+            src: "{{ playbook_dir }}/brew"
+            dest: "{{ package_brew_bin }}"
+            mode: '0700'
+        - ansible.builtin.copy:
+            content: ''
+            dest: "{{ fixture.path }}/manual.installed"
+        - ansible.builtin.include_role:
+            name: brew_packages
+          vars:
+            effective_resources: "{{ packages }}"
+            mode: plan
+        - ansible.builtin.assert:
+            that:
+              - not (package_state_dir is directory)
+              - not ((fixture.path ~ '/wget.installed') is file)
+              - not ((fixture.path ~ '/rectangle.installed') is file)
+        - ansible.builtin.include_role:
+            name: brew_packages
+          vars:
+            effective_resources: "{{ packages }}"
+            mode: apply
+        - ansible.builtin.assert:
+            that:
+              - (fixture.path ~ '/wget.installed') is file
+              - (fixture.path ~ '/rectangle.installed') is file
+              - managed_packages == {'wget':'brew','rectangle':'cask'}
+        - ansible.builtin.include_role:
+            name: brew_packages
+          vars:
+            effective_resources: {}
+            mode: plan
+        - ansible.builtin.assert:
+            that:
+              - (fixture.path ~ '/wget.installed') is file
+              - (fixture.path ~ '/rectangle.installed') is file
+              - managed_packages == {'wget':'brew','rectangle':'cask'}
+        - ansible.builtin.include_role:
+            name: brew_packages
+          vars:
+            effective_resources:
+              wget: {provider: brew, state: present, enabled: false}
+            mode: apply
+        - ansible.builtin.assert:
+            that:
+              - managed_packages == {'wget':'brew'}
+              - (fixture.path ~ '/wget.installed') is file
+              - not ((fixture.path ~ '/rectangle.installed') is file)
+        - ansible.builtin.include_role:
+            name: brew_packages
+          vars:
+            effective_resources:
+              wget: {provider: brew, state: absent}
+            mode: apply
+        - ansible.builtin.assert:
+            that:
+              - managed_packages == {}
+              - not ((fixture.path ~ '/wget.installed') is file)
+              - (fixture.path ~ '/manual.installed') is file
+      always:
+        - ansible.builtin.file:
+            path: "{{ fixture.path }}"
+            state: absent

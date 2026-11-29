@@ -1,0 +1,21 @@
+#!/bin/bash
+# Test double. Files next to this executable represent installed packages.
+set -eu
+root=$(dirname "$0")
+case "$1" in
+  --version) echo 'Homebrew 7.0.0';;
+  info)
+    name=$3
+    installed='[]'
+    [[ ! -f "$root/$name.installed" ]] || installed='[{}]'
+    printf '{"formulae":[{"name":"%s","full_name":"%s","tap":"homebrew/core","installed":%s}],"casks":[]}\n' "$name" "$name" "$installed";;
+  list) [[ -f "$root/${!#}.installed" ]];;
+  outdated) exit 0;;
+  install|upgrade)
+    for token in "$@"; do
+      case "$token" in wget|rectangle) touch "$root/$token.installed"; exit 0;; esac
+    done
+    exit 1;;
+  uninstall) rm -f -- "$root/${!#}.installed";;
+  *) echo "Unexpected fixture command: $*" >&2; exit 1;;
+esac

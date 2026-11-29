@@ -1,0 +1,111 @@
+- name: Gather platform facts
+  ansible.builtin.setup:
+    gather_subset: ['!all', '!min', platform, user]
+
+- name: Require native Apple Silicon and an unprivileged user
+  ansible.builtin.assert:
+    that:
+      - ansible_facts.system == 'Darwin'
+      - ansible_facts.architecture == 'arm64'
+      - ansible_facts.user_uid | int != 0
+    fail_msg: Use a native Apple Silicon terminal as your regular user.
+
+- name: Detect existing executable entry, including broken links
+  ansible.builtin.stat:
+    path: "{{ homebrew_bin }}"
+    follow: false
+    get_checksum: false
+    get_mime: false
+  register: brew_entry
+
+- name: Verify an existing installation or fulfill a verify-only request
+  ansible.builtin.include_tasks: verify.yml
+  when: brew_entry.stat.exists or mode == 'verify'
+
+- name: Show what applying this profile would do
+  ansible.builtin.debug:
+    msg: >-
+      {{ resource.key }} ({{ profile }}):
+      {% if not brew_entry.stat.exists %}
+      Homebrew is missing. Would install and verify it.
+      {% elif resource.value.state == 'present' %}
+      Homebrew is installed and verified. No change needed.
+      {% else %}
+      Homebrew is installed. Would run brew update to check upstream.
+      The resulting revision is unknown until apply.
+      {% endif %}
+  changed_when: ansible_check_mode and not brew_entry.stat.exists
+  when: mode == 'plan' or (mode == 'apply' and ansible_check_mode)
+
+- name: Install missing Homebrew
+  when: mode == 'apply' and not ansible_check_mode and not brew_entry.stat.exists
+  block:
+    - name: Allocate a private installer file
+      ansible.builtin.tempfile:
+        state: file
+        suffix: .homebrew-install.sh
+      register: brew_download
+
+    - name: Download the official installer
+      ansible.builtin.get_url:
+        url: https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh
+        dest: "{{ brew_download.path }}"
+        mode: '0600'
+        force: true
+
+    - name: Run the installer as the current user
+      ansible.builtin.include_role:
+        name: shell
+      vars:
+        shell_argv: [/bin/bash, "{{ brew_download.path }}"]
+        shell_env: {NONINTERACTIVE: '1'}
+        shell_changed: true
+
+    - name: Check the new installation
+      ansible.builtin.include_tasks: verify.yml
+  rescue:
+    - ansible.builtin.fail:
+        msg: >-
+          Homebrew installation failed at {{ ansible_failed_task.name }}.
+          {{ ansible_failed_result.stderr | default(ansible_failed_result.msg | default('See task output.')) }}
+          If macOS needs authentication or Command Line Tools, complete the official
+          interactive installer at https://brew.sh/ in Terminal and rerun the playbook.
+  always:
+    - name: Remove only this run's temporary installer
+      ansible.builtin.file:
+        path: "{{ brew_download.path }}"
+        state: absent
+      when: brew_download.path is defined
+
+- name: Check for Homebrew updates
+  when: mode == 'apply' and not ansible_check_mode and brew_entry.stat.exists and resource.value.state == 'latest'
+  block:
+    - name: Read starting Homebrew revision
+      ansible.builtin.include_role:
+        name: shell
+      vars:
+        shell_argv: [/usr/bin/git, -C, /opt/homebrew, rev-parse, HEAD]
+        shell_read_only: true
+
+    - name: Remember starting revision
+      ansible.builtin.set_fact:
+        brew_revision_before: "{{ shell_result.stdout }}"
+
+    - name: Refresh Homebrew through the community collection
+      community.general.homebrew:
+        path: "{{ homebrew_bin | dirname }}"
+        update_homebrew: true
+        upgrade_all: false
+      # The following revision comparison reports changes to Homebrew itself.
+      changed_when: false
+
+    - name: Compare the resulting Homebrew revision
+      ansible.builtin.include_role:
+        name: shell
+      vars:
+        shell_argv: [/usr/bin/git, -C, /opt/homebrew, rev-parse, HEAD]
+        shell_read_only: true
+        shell_changed: "{{ shell_result.stdout != brew_revision_before }}"
+
+    - name: Verify after updating
+      ansible.builtin.include_tasks: verify.yml

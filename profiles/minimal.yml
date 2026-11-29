@@ -1,0 +1,8 @@
+resources:
+  homebrew:
+    provider: brew
+    state: latest
+
+  wget:
+    provider: brew
+    state: latest

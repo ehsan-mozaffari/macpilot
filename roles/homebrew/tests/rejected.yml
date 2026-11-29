@@ -1,0 +1,10 @@
+- name: Expect validation to reject the fixture
+  block:
+    - ansible.builtin.include_tasks: ../../../validate.yml
+      vars:
+        resource: "{{ {'key':'fixture','value':invalid_definition} }}"
+    - ansible.builtin.fail:
+        msg: Accepted an invalid fixture
+  rescue:
+    - ansible.builtin.assert:
+        that: "'Invalid Homebrew definition' in ansible_failed_result.msg"

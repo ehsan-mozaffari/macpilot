@@ -1,0 +1,13 @@
+- name: Validate Homebrew definition
+  ansible.builtin.assert:
+    that:
+      - resource.value is mapping
+      - resource.value.provider | default('') in ['homebrew', 'brew', 'cask']
+      - resource.key is string and resource.key is match('^[a-z0-9][a-z0-9@+._-]*\Z')
+      - resource.value.state | default('') in (['present', 'latest'] if resource.value.provider == 'homebrew' else ['present', 'latest', 'absent'])
+      - resource.value.enabled | default(true) is boolean
+      - resource.value.keys() | difference(['provider', 'state', 'enabled']) | length == 0
+    fail_msg: >-
+      Invalid Homebrew definition for {{ resource.key }}. Choose provider homebrew,
+      brew or cask and state present or latest. Packages also support absent.
+      Use a canonical package token as the key and optionally a boolean enabled.

@@ -1,0 +1,13 @@
+# The fixture disables Homebrew and gives verification a nonexistent executable.
+# If dispatch runs, verify must fail. Pass the fixture as extra vars (README).
+- import_playbook: ../../../site.yml
+
+- name: Ensure the provider did not inspect the host
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - ansible.builtin.assert:
+        that:
+          - mode == 'verify'
+          - effective_resources.homebrew.enabled == false
+          - brew_entry is undefined

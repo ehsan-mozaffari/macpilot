@@ -1,0 +1,50 @@
+- name: Locate this user's package ownership file
+  ansible.builtin.set_fact:
+    package_store: "{{ package_state_dir | default(lookup('env', 'HOME') ~ '/.local/share/mac-provisioner/packages') }}"
+    declared_packages: "{{ effective_resources | dict2items | selectattr('value.provider', 'in', ['brew', 'cask']) | list }}"
+    package_apply: "{{ mode == 'apply' and not ansible_check_mode }}"
+
+- name: Inspect the ownership file
+  ansible.builtin.stat:
+    path: "{{ package_store }}/managed.json"
+  register: package_manifest
+
+- name: Process package declarations or previously managed packages
+  when: declared_packages | length > 0 or package_manifest.stat.exists
+  block:
+    - name: Read host facts before package management
+      ansible.builtin.setup:
+        gather_subset: ['!all', '!min', platform, user]
+      when: ansible_facts.user_uid is undefined
+
+    - name: Require native Apple Silicon and a regular user
+      ansible.builtin.assert:
+        that:
+          - ansible_facts.system == 'Darwin'
+          - ansible_facts.architecture == 'arm64'
+          - ansible_facts.user_uid | int != 0
+
+    - name: Create private state directory
+      ansible.builtin.file:
+        path: "{{ package_store }}"
+        state: directory
+        mode: '0700'
+      when: package_apply
+
+    - name: Lock package reconciliation (concurrent apply or stale lock if this fails)
+      ansible.builtin.include_role:
+        name: shell
+      vars:
+        shell_argv: [/bin/mkdir, "{{ package_store }}/apply.lock"]
+      when: package_apply
+
+    - name: Reconcile with the current ownership snapshot
+      block:
+        - ansible.builtin.include_tasks: reconcile.yml
+      always:
+        - name: Release this run's lock
+          ansible.builtin.include_role:
+            name: shell
+          vars:
+            shell_argv: [/bin/rmdir, "{{ package_store }}/apply.lock"]
+          when: package_apply

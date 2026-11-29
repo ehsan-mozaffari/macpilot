@@ -1,0 +1,14 @@
+# Exercise the actual entry point, then assert its public plan.
+- import_playbook: ../../../site.yml
+  vars:
+    mode: plan
+
+- name: Check the selected plan
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - ansible.builtin.assert:
+        that:
+          - effective_resources == {'homebrew':{'provider':'homebrew','state':expected}}
+      vars:
+        expected: "{{ 'present' if profile | default('minimal') == 'personal' else 'latest' }}"

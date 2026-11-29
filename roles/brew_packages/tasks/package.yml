@@ -1,0 +1,64 @@
+- name: Explain package dependency when planning a clean Mac
+  ansible.builtin.debug:
+    msg: >-
+      {{ pkg.key }} ({{ pkg.value.state }}): native Homebrew is missing.
+      {{ 'No native package removal is currently possible.' if pkg.value.state == 'absent'
+      else 'Would install the package after Homebrew becomes available.' }}
+  when: not package_brew.stat.exists
+
+- name: Require Homebrew before applying or verifying packages
+  ansible.builtin.assert:
+    that: package_brew.stat.exists and package_brew.stat.executable
+    fail_msg: Enable the Homebrew resource or install native Homebrew first.
+  when: package_apply or mode == 'verify'
+
+- name: "Reconcile {{ pkg.value.provider }} package {{ pkg.key }}"
+  when: package_brew.stat.exists
+  environment:
+    HOMEBREW_NO_AUTO_UPDATE: '1'
+    HOMEBREW_NO_AUTOREMOVE: '1'
+  block:
+    - name: Manage formula through Homebrew
+      community.general.homebrew:
+        name: "{{ pkg.key }}"
+        path: "{{ package_brew.stat.path | dirname }}"
+        state: "{{ pkg.value.state }}"
+        force_formula: true
+        install_options: "{{ [] if pkg.value.state == 'present' else ['formula'] }}"
+      check_mode: "{{ not package_apply }}"
+      register: formula_result
+      when: pkg.value.provider == 'brew'
+
+    - name: Manage application through Homebrew Cask
+      community.general.homebrew_cask:
+        name: "{{ pkg.key }}"
+        path: "{{ package_brew.stat.path | dirname }}"
+        state: "{{ pkg.value.state }}"
+      check_mode: "{{ not package_apply }}"
+      register: cask_result
+      when: pkg.value.provider == 'cask'
+
+    - name: Report package decision
+      ansible.builtin.debug:
+        msg: "{{ pkg.key }} ({{ pkg.value.state }}): {{ result.msg }}{{ adoption }}"
+      vars:
+        result: "{{ formula_result if pkg.value.provider == 'brew' else cask_result }}"
+        adoption: "{{ ' Apply records ownership for future removal.' if not package_apply and pkg.key not in managed_packages and pkg.value.state != 'absent' else '' }}"
+
+    - name: Verify desired package state
+      ansible.builtin.assert:
+        that: not result.changed
+        fail_msg: "{{ pkg.key }} differs from the declared state."
+      vars:
+        result: "{{ formula_result if pkg.value.provider == 'brew' else cask_result }}"
+      when: mode == 'verify'
+
+    - name: Save ownership after each successful apply
+      when: package_apply
+      block:
+        - ansible.builtin.set_fact:
+            managed_packages: "{{ managed_packages | dict2items | rejectattr('key', 'equalto', pkg.key) | items2dict if pkg.value.state == 'absent' else managed_packages | combine({pkg.key:pkg.value.provider}) }}"
+        - ansible.builtin.copy:
+            content: "{{ managed_packages | to_nice_json }}\n"
+            dest: "{{ package_store }}/managed.json"
+            mode: '0600'

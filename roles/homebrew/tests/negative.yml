@@ -1,0 +1,28 @@
+- name: Exercise rejected definitions and missing executable
+  hosts: localhost
+  gather_facts: false
+  connection: local
+  vars:
+    ansible_python_interpreter: "{{ ansible_playbook_python }}"
+  tasks:
+    - ansible.builtin.include_tasks: rejected.yml
+      loop:
+        - {provider: unknown, state: present}
+        - {provider: homebrew, state: absent}
+        - {provider: homebrew, state: present, version: '1'}
+        - {provider: homebrew, state: present, enabled: 'false'}
+      loop_control:
+        loop_var: invalid_definition
+
+    - name: Verify a deliberately nonexistent path
+      block:
+        - ansible.builtin.include_role:
+            name: homebrew
+            tasks_from: verify
+          vars:
+            homebrew_bin: "{{ playbook_dir }}/missing-brew-fixture"
+        - ansible.builtin.fail:
+            msg: Verification accepted a missing executable
+      rescue:
+        - ansible.builtin.assert:
+            that: "'Homebrew executable missing or invalid' in ansible_failed_result.msg"

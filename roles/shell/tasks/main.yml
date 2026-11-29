@@ -1,0 +1,10 @@
+- name: "Run {{ shell_argv | join(' ') }}"
+  ansible.builtin.command:
+    argv: "{{ shell_argv }}"
+    expand_argument_vars: false
+  environment: "{{ shell_env | default({}) }}"
+  register: shell_result
+  failed_when: shell_result.rc != 0
+  changed_when: shell_changed | default(false)
+  check_mode: false
+  when: shell_read_only | default(false) or not ansible_check_mode
