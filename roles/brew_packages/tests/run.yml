@@ -1,0 +1,15 @@
+- ansible.builtin.include_tasks: ../../../resolve.yml
+  vars:
+    profile_resources:
+      homebrew:
+        provider: homebrew
+        state: present
+        packages: "{{ test_packages }}"
+      homebrew_cask:
+        provider: homebrew_cask
+        state: present
+        enabled: "{{ cask_enabled | default(true) }}"
+        packages: "{{ test_casks | default({}) }}"
+
+- ansible.builtin.include_role:
+    name: brew_packages

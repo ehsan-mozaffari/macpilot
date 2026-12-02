@@ -1,0 +1,56 @@
+- name: Check nested package templates without invoking Homebrew
+  hosts: localhost
+  gather_facts: false
+  vars:
+    base:
+      homebrew:
+        provider: homebrew
+        packages:
+          wget: {}
+          jq: {}
+      homebrew_cask:
+        provider: homebrew_cask
+        packages:
+          firefox: {}
+          rectangle: {}
+    personal:
+      homebrew:
+        packages:
+          wget: {enabled: false}
+      homebrew_cask:
+        packages:
+          rectangle: {state: present}
+  tasks:
+    - ansible.builtin.include_tasks: ../../../resolve.yml
+      vars:
+        profile_resources: "{{ base | combine(personal, recursive=true) }}"
+    - ansible.builtin.assert:
+        that:
+          - package_definitions.jq == {'provider':'brew','state':'latest'}
+          - package_definitions.wget == {'provider':'brew','state':'latest','enabled':false}
+          - package_definitions.rectangle == {'provider':'homebrew_cask','state':'present'}
+          - package_definitions.firefox == {'provider':'homebrew_cask','state':'latest'}
+          - resolved_resources.homebrew.state == 'latest'
+          - resolved_resources.homebrew_cask.state == 'latest'
+          - not packages_suspended
+    - name: Reject an invalid package override before dispatch
+      block:
+        - ansible.builtin.include_tasks: ../../../resolve.yml
+          vars:
+            profile_resources: "{{ base | combine({'homebrew':{'packages':{'jq':{'state':'typo'}}}}, recursive=true) }}"
+        - ansible.builtin.fail:
+            msg: Accepted invalid nested state
+      rescue:
+        - ansible.builtin.assert:
+            that: "'Invalid Homebrew definition for jq' in ansible_failed_result.msg"
+
+    - name: Reject ambiguous ownership across sibling groups
+      block:
+        - ansible.builtin.include_tasks: ../../../resolve.yml
+          vars:
+            profile_resources: "{{ base | combine({'homebrew_cask':{'packages':{'wget':{}}}}, recursive=true) }}"
+        - ansible.builtin.fail:
+            msg: Accepted the same token in two groups
+      rescue:
+        - ansible.builtin.assert:
+            that: "'duplicate nested package wget' in ansible_failed_result.msg"

@@ -1,7 +1,7 @@
 - name: Locate this user's package ownership file
   ansible.builtin.set_fact:
     package_store: "{{ package_state_dir | default(lookup('env', 'HOME') ~ '/.local/share/mac-provisioner/packages') }}"
-    declared_packages: "{{ effective_resources | dict2items | selectattr('value.provider', 'in', ['brew', 'cask']) | list }}"
+    declared_packages: "{{ package_definitions | dict2items }}"
     package_apply: "{{ mode == 'apply' and not ansible_check_mode }}"
 
 - name: Inspect the ownership file

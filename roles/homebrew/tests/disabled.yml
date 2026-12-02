@@ -9,5 +9,6 @@
     - ansible.builtin.assert:
         that:
           - mode == 'verify'
-          - effective_resources.homebrew.enabled == false
+          - profile_resources.homebrew.enabled == false
           - brew_entry is undefined
+          - package_store is undefined

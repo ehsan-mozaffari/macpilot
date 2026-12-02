@@ -1,3 +1,2 @@
-resources:
-  homebrew:
-    state: present
+# Inherits minimal.yml. Add only personal overrides here.
+resources: {}

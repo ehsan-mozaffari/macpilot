@@ -2,12 +2,16 @@
   ansible.builtin.assert:
     that:
       - resource.value is mapping
-      - resource.value.provider | default('') in ['homebrew', 'brew', 'cask']
+      - resource.value.provider | default('') in ['homebrew', 'brew', 'homebrew_cask', 'cask']
       - resource.key is string and resource.key is match('^[a-z0-9][a-z0-9@+._-]*\Z')
-      - resource.value.state | default('') in (['present', 'latest'] if resource.value.provider == 'homebrew' else ['present', 'latest', 'absent'])
+      - resource.value.state | default('latest') in (['present', 'latest'] if resource.value.provider == 'homebrew' else ['present', 'latest', 'absent'])
       - resource.value.enabled | default(true) is boolean
-      - resource.value.keys() | difference(['provider', 'state', 'enabled']) | length == 0
+      - resource.value.keys() | difference(['provider', 'state', 'enabled'] + (['packages'] if resource.value.provider in ['homebrew', 'homebrew_cask', 'cask'] else [])) | length == 0
+      - resource.value.packages | default({}) is mapping
+      - resource.value.packages is undefined or resource.value.state | default('latest') in ['present', 'latest']
+      - resource.key not in ['cask', 'homebrew_cask'] or resource.value.provider not in ['cask', 'homebrew_cask'] or resource.value.packages is defined
     fail_msg: >-
       Invalid Homebrew definition for {{ resource.key }}. Choose provider homebrew,
-      brew or cask and state present or latest. Packages also support absent.
+      brew or homebrew_cask and optionally state present or latest. Packages also support absent.
+      A cask group uses a packages map ({} for an empty group).
       Use a canonical package token as the key and optionally a boolean enabled.

@@ -7,8 +7,7 @@
     package_brew_bin: "{{ fixture.path }}/brew"
     package_state_dir: "{{ fixture.path }}/state"
     packages:
-      wget: {provider: brew, state: latest}
-      rectangle: {provider: cask, state: present}
+      wget: {}
   tasks:
     - ansible.builtin.tempfile:
         state: directory
@@ -21,40 +20,51 @@
         - ansible.builtin.copy:
             content: ''
             dest: "{{ fixture.path }}/manual.installed"
-        - ansible.builtin.include_role:
-            name: brew_packages
+        - ansible.builtin.include_tasks: run.yml
           vars:
-            effective_resources: "{{ packages }}"
+            test_packages: "{{ packages }}"
+            test_casks: {rectangle: {state: present}}
             mode: plan
         - ansible.builtin.assert:
             that:
               - not (package_state_dir is directory)
               - not ((fixture.path ~ '/wget.installed') is file)
               - not ((fixture.path ~ '/rectangle.installed') is file)
-        - ansible.builtin.include_role:
-            name: brew_packages
+        - ansible.builtin.include_tasks: run.yml
           vars:
-            effective_resources: "{{ packages }}"
+            test_packages: "{{ packages }}"
+            test_casks: {rectangle: {state: present}}
             mode: apply
         - ansible.builtin.assert:
             that:
               - (fixture.path ~ '/wget.installed') is file
               - (fixture.path ~ '/rectangle.installed') is file
-              - managed_packages == {'wget':'brew','rectangle':'cask'}
-        - ansible.builtin.include_role:
-            name: brew_packages
+              - managed_packages == {'wget':'brew','rectangle':'homebrew_cask'}
+        - name: Simulate the previous ownership format
+          ansible.builtin.copy:
+            content: '{"wget":"brew","rectangle":"cask"}'
+            dest: "{{ package_state_dir }}/managed.json"
+        - ansible.builtin.include_tasks: run.yml
           vars:
-            effective_resources: {}
+            test_packages: {}
             mode: plan
         - ansible.builtin.assert:
             that:
               - (fixture.path ~ '/wget.installed') is file
               - (fixture.path ~ '/rectangle.installed') is file
-              - managed_packages == {'wget':'brew','rectangle':'cask'}
-        - ansible.builtin.include_role:
-            name: brew_packages
+              - managed_packages == {'wget':'brew','rectangle':'homebrew_cask'}
+        - ansible.builtin.include_tasks: run.yml
           vars:
-            effective_resources:
+            test_packages: "{{ packages }}"
+            cask_enabled: false
+            mode: apply
+        - ansible.builtin.assert:
+            that:
+              - (fixture.path ~ '/rectangle.installed') is file
+              - managed_packages.rectangle == 'homebrew_cask'
+        - ansible.builtin.include_tasks: run.yml
+          vars:
+            test_packages:
               wget: {provider: brew, state: present, enabled: false}
             mode: apply
         - ansible.builtin.assert:
@@ -62,10 +72,9 @@
               - managed_packages == {'wget':'brew'}
               - (fixture.path ~ '/wget.installed') is file
               - not ((fixture.path ~ '/rectangle.installed') is file)
-        - ansible.builtin.include_role:
-            name: brew_packages
+        - ansible.builtin.include_tasks: run.yml
           vars:
-            effective_resources:
+            test_packages:
               wget: {provider: brew, state: absent}
             mode: apply
         - ansible.builtin.assert:

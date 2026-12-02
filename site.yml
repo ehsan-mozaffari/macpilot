@@ -35,43 +35,41 @@
       ansible.builtin.assert:
         that:
           - item.value is mapping
-          - item.value.provider is undefined or item.value.provider in ['homebrew', 'brew', 'cask']
-          - item.key not in minimal_profile.resources or item.value.provider is undefined or minimal_profile.resources[item.key].provider == item.value.provider
+          - item.value.provider is undefined or item.value.provider in ['homebrew', 'brew', 'homebrew_cask', 'cask']
+          - item.key not in minimal_profile.resources or item.value.provider is undefined or (minimal_profile.resources[item.key].provider == item.value.provider or (minimal_profile.resources[item.key].provider in ['cask', 'homebrew_cask'] and item.value.provider in ['cask', 'homebrew_cask']))
         fail_msg: "Invalid or incompatible provider override for {{ item.key }}."
       loop: "{{ selected_profile.resources | default({}) | dict2items }}"
       when: profile != 'minimal'
 
     - name: Resolve selected resources
       ansible.builtin.set_fact:
-        effective_resources: "{{ minimal_profile.resources if profile == 'minimal' else minimal_profile.resources | ansible.builtin.combine(selected_profile.resources, recursive=true, list_merge='replace') }}"
+        profile_resources: "{{ minimal_profile.resources if profile == 'minimal' else minimal_profile.resources | ansible.builtin.combine(selected_profile.resources, recursive=true, list_merge='replace') }}"
 
-    - name: Validate every resource before dispatch
-      ansible.builtin.include_tasks: validate.yml
-      loop: "{{ effective_resources | dict2items }}"
-      loop_control:
-        loop_var: resource
+    - name: Resolve and validate package templates before changing the Mac
+      ansible.builtin.include_tasks: resolve.yml
 
     - name: Show effective resources
       ansible.builtin.debug:
         msg:
           profile: "{{ profile }}"
           mode: "{{ mode }}"
-          resources: "{{ effective_resources }}"
+          resources: "{{ resolved_resources }}"
+          resolved_packages: "{{ package_definitions }}"
       when: mode == 'plan'
 
     - name: Manage enabled Homebrew resources
       ansible.builtin.include_role:
         name: homebrew
-      loop: "{{ effective_resources | dict2items }}"
+      loop: "{{ brew_managers }}"
       loop_control:
         loop_var: resource
       when:
-        - resource.value.provider == 'homebrew'
         - resource.value.enabled | default(true)
 
     - name: Reconcile Homebrew formulae and casks
       ansible.builtin.include_role:
         name: brew_packages
+      when: not packages_suspended
 
     - name: Show how to apply this plan
       ansible.builtin.debug:

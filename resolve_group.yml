@@ -1,0 +1,7 @@
+- name: Validate and expand each nested package
+  ansible.builtin.include_tasks: resolve_package.yml
+  vars:
+    group_provider: "{{ 'homebrew_cask' if group.value.provider == 'homebrew_cask' else 'brew' }}"
+  loop: "{{ group.value.packages | default({}) | dict2items }}"
+  loop_control:
+    loop_var: child

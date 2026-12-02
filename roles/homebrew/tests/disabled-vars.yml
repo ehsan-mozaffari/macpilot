@@ -1,4 +1,4 @@
 mode: verify
-effective_resources:
+profile_resources:
   homebrew: {provider: homebrew, state: latest, enabled: false}
 homebrew_bin: "{{ playbook_dir }}/missing-brew-fixture"

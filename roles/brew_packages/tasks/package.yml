@@ -36,7 +36,7 @@
         state: "{{ pkg.value.state }}"
       check_mode: "{{ not package_apply }}"
       register: cask_result
-      when: pkg.value.provider == 'cask'
+      when: pkg.value.provider == 'homebrew_cask'
 
     - name: Report package decision
       ansible.builtin.debug:

@@ -1,8 +1,10 @@
 resources:
   homebrew:
-    provider: brew
-    state: latest
-
-  wget:
-    provider: brew
-    state: latest
+    provider: homebrew
+    packages:
+      wget: {}
+      jq: {}
+  homebrew_cask:
+    provider: homebrew_cask
+    packages:
+      rectangle: {}

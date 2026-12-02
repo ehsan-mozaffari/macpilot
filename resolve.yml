@@ -1,0 +1,40 @@
+- name: Validate resource definitions
+  ansible.builtin.include_tasks: validate.yml
+  loop: "{{ profile_resources | dict2items }}"
+  loop_control:
+    loop_var: resource
+
+- name: Initialize effective resources
+  ansible.builtin.set_fact:
+    resolved_resources: {}
+
+- name: Apply state defaults and normalize legacy provider names
+  ansible.builtin.set_fact:
+    resolved_resources: "{{ resolved_resources | combine({item.key: definition}) }}"
+  vars:
+    provider: "{{ 'homebrew_cask' if item.value.provider == 'cask' else item.value.provider }}"
+    definition: "{{ {'state':'latest'} | combine(item.value, {'provider':provider}) }}"
+  loop: "{{ profile_resources | dict2items }}"
+
+- name: Find the package manager
+  ansible.builtin.set_fact:
+    brew_managers: "{{ resolved_resources | dict2items | selectattr('value.provider', 'equalto', 'homebrew') | list }}"
+    cask_groups: "{{ resolved_resources | dict2items | selectattr('value.provider', 'equalto', 'homebrew_cask') | selectattr('value.packages', 'defined') | list }}"
+    package_definitions: "{{ resolved_resources | dict2items | selectattr('value.provider', 'in', ['brew', 'homebrew_cask']) | rejectattr('value.packages', 'defined') | items2dict }}"
+
+- name: Require one owner for the native Homebrew installation
+  ansible.builtin.assert:
+    that:
+      - brew_managers | length <= 1
+      - cask_groups | length <= 1
+
+- name: Resolve group switches
+  ansible.builtin.set_fact:
+    packages_suspended: "{{ brew_managers | length > 0 and not (brew_managers[0].value.enabled | default(true)) }}"
+    casks_suspended: "{{ cask_groups | length > 0 and not (cask_groups[0].value.enabled | default(true)) }}"
+
+- name: Resolve packages using their group's provider
+  ansible.builtin.include_tasks: resolve_group.yml
+  loop: "{{ brew_managers + cask_groups }}"
+  loop_control:
+    loop_var: group

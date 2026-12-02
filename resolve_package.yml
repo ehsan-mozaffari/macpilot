@@ -1,0 +1,19 @@
+- name: Require a unique token and a package definition
+  ansible.builtin.assert:
+    that:
+      - child.key not in profile_resources and child.key not in package_definitions
+      - child.value is mapping
+      - child.value.provider | default(group_provider) in (['homebrew_cask', 'cask'] if group_provider == 'homebrew_cask' else ['brew', 'homebrew_cask', 'cask'])
+      - child.value.packages is undefined
+    fail_msg: "Invalid or duplicate nested package {{ child.key }}. Use {} to accept all defaults."
+
+- name: Resolve the package's fields and validate before dispatch
+  vars:
+    child_provider: "{{ child.value.provider | default(group_provider) }}"
+    resource:
+      key: "{{ child.key }}"
+      value: "{{ {'state':'latest'} | combine(child.value, {'provider':'homebrew_cask' if child_provider == 'cask' else child_provider}) }}"
+  block:
+    - ansible.builtin.include_tasks: validate.yml
+    - ansible.builtin.set_fact:
+        package_definitions: "{{ package_definitions | combine({resource.key:resource.value}) }}"

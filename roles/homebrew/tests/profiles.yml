@@ -9,6 +9,9 @@
   tasks:
     - ansible.builtin.assert:
         that:
-          - effective_resources == {'homebrew':{'provider':'homebrew','state':expected}}
-      vars:
-        expected: "{{ 'present' if profile | default('minimal') == 'personal' else 'latest' }}"
+          - profile_resources.homebrew.provider == 'homebrew'
+          - resolved_resources.homebrew.state == 'latest'
+          - package_definitions.wget == {'provider':'brew','state':'latest'}
+          - package_definitions.jq == {'provider':'brew','state':'latest'}
+          - package_definitions.rectangle == {'provider':'homebrew_cask','state':'latest'}
+          - package_definitions | length == 3

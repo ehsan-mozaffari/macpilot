@@ -6,12 +6,17 @@
   ansible.builtin.assert:
     that: managed_packages is mapping
 
+- name: Recognize casks recorded under the previous provider name
+  ansible.builtin.set_fact:
+    managed_packages: "{{ managed_packages | combine({item.key:'homebrew_cask'}) }}"
+  loop: "{{ managed_packages | dict2items | selectattr('value', 'equalto', 'cask') | list }}"
+
 - name: Validate owned tokens and prevent provider changes
   ansible.builtin.assert:
     that:
       - item.key is string and item.key is match('^[a-z0-9][a-z0-9@+._-]*\Z')
-      - item.value in ['brew', 'cask']
-      - item.key not in effective_resources or effective_resources[item.key].provider == item.value
+      - item.value in ['brew', 'homebrew_cask']
+      - item.key not in package_definitions or package_definitions[item.key].provider == item.value
   loop: "{{ managed_packages | dict2items }}"
 
 - name: Prepare work in install-before-removal order
@@ -22,7 +27,7 @@
   ansible.builtin.set_fact:
     package_work: "{{ package_work + [{'key':item.key,'value':{'provider':item.value,'state':'absent'}}] }}"
   loop: "{{ managed_packages | dict2items }}"
-  when: item.key not in effective_resources
+  when: item.key not in package_definitions
 
 - name: Inspect package manager availability
   ansible.builtin.stat:
@@ -37,4 +42,4 @@
   loop_control:
     loop_var: pkg
     label: "{{ pkg.value.provider }}/{{ pkg.key }} ({{ pkg.value.state }})"
-  when: pkg.value.enabled | default(true)
+  when: pkg.value.enabled | default(true) and not (pkg.value.provider == 'homebrew_cask' and casks_suspended)
