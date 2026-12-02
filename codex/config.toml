@@ -1,0 +1,22 @@
+[mcp_servers.serena]
+command = "serena"
+args = [
+    "start-mcp-server",
+    "--context=codex",
+    "--project-from-cwd"
+]
+startup_timeout_sec = 60
+tool_timeout_sec = 120
+enabled = true
+
+[mcp_servers.codebase-memory]
+command = "sh"
+args = ["-c", '''
+    ROOT=$(git rev-parse --show-toplevel) || exit 1
+    export CBM_CACHE_DIR="$ROOT/.codebase-memory"
+    export CBM_ALLOWED_ROOT="$ROOT"
+    exec codebase-memory-mcp
+''']
+startup_timeout_sec = 60
+tool_timeout_sec = 300
+enabled = true
